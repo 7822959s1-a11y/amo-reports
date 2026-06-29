@@ -1,0 +1,22 @@
+name: AMO Daily Report
+
+on:
+  schedule:
+    - cron: '0 7 * * *'  # 10:00 МСК (UTC+3)
+  workflow_dispatch:  # ручной запуск
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - run: python amo_report.py
+        env:
+          AMOCRM_SUBDOMAIN: ${{ secrets.AMOCRM_SUBDOMAIN }}
+          AMOCRM_TOKEN: ${{ secrets.AMOCRM_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

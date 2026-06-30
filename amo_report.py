@@ -24,6 +24,8 @@ def amo_get(subdomain, token, path, params=None):
     url = f"https://{subdomain}.amocrm.ru{path}"
     headers = {"Authorization": f"Bearer {token}"}
     r = requests.get(url, headers=headers, params=params, timeout=15)
+    if r.status_code == 204:
+        return {}
     r.raise_for_status()
     return r.json()
 
@@ -38,9 +40,33 @@ def get_yesterday_range():
     from datetime import timedelta
     today = datetime.now().date()
     yesterday = today - timedelta(days=1)
-    ts_from = int(datetime(yesterday.year, yesterday.month, yesterday.day, tzinfo=timezone.utc).timestamp())
+    # Midnight Moscow time (UTC+3)
+    ts_from = int(datetime(yesterday.year, yesterday.month, yesterday.day).timestamp()) - 3 * 3600
     ts_to = ts_from + 86400
     return ts_from, ts_to
+
+def get_diagnosis_count(subdomain, token, ts_from, ts_to):
+    status_ids = {83849390, 85522182, 84491934}
+    headers = {"Authorization": f"Bearer {token}"}
+    page, seen = 1, set()
+    while True:
+        r = requests.get(
+            f"https://{subdomain}.amocrm.ru/api/v4/events",
+            headers=headers,
+            params={"filter[type]": "lead_status_changed", "filter[created_at][from]": ts_from, "filter[created_at][to]": ts_to, "limit": 50, "page": page},
+            timeout=15
+        )
+        if r.status_code == 204:
+            break
+        events = r.json().get("_embedded", {}).get("events", [])
+        for e in events:
+            for a in e.get("value_after", []):
+                if a.get("lead_status", {}).get("id") in status_ids:
+                    seen.add(e["entity_id"])
+        if len(events) < 50:
+            break
+        page += 1
+    return len(seen)
 
 def get_today_ts():
     today = datetime.now().date()
@@ -158,6 +184,7 @@ def main():
     yday_from, yday_to = get_yesterday_range()
     new_insta = get_new_leads_count(subdomain, token, insta_id, yday_from, yday_to)
     new_tg = get_new_leads_count(subdomain, token, tg_id, yday_from, yday_to) if tg_id else 0
+    diagnosis_count = get_diagnosis_count(subdomain, token, yday_from, yday_to)
 
     # Оставляем только те, где последнее сообщение именно сегодня
     filtered = [l for l in leads if has_message_today(subdomain, token, l["id"], today_ts)]
@@ -169,6 +196,7 @@ def main():
         f"📊 <b>Отчёт — {today_str}</b>\n"
         f"📸 Инста новых за {yesterday_str}: {new_insta}\n"
         f"✈️ ТГ новых за {yesterday_str}: {new_tg}\n"
+        f"🩺 Назначена диагностика за {yesterday_str}: {diagnosis_count}\n"
         f"💬 Ответили сегодня (NewMessage): {len(filtered)}"
     )
     send_telegram(bot_token, chat_id, header)
